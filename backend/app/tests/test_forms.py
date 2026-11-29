@@ -8,15 +8,21 @@ from test_sessions import client, create, settings
 
 
 def test_confirmed_deposit_pdf_and_isolation(client):
-    session, headers = create(client)
+    opening = client.post("/api/sessions", json={
+        "language": "hi", "message": "Mujhe paanch hazaar rupaye jama karne hain.",
+    })
+    assert opening.status_code == 201
+    session = opening.json()
+    assert session["workflow_id"] == "deposit-slip-demo"
+    assert session["fields"]["amount"] == "5000.00"
+    headers = {"Authorization": f"Bearer {session['session_token']}"}
     _, foreign = create(client)
     base = f"/api/sessions/{session['session_id']}"
     pdf_url = f"/api/forms/{session['session_id']}/generate"
     assert client.post(pdf_url, headers=headers).status_code == 409
     for text in (
-        "Mujhe paanch hazaar rupaye jama karne hain.",
-        "Asha Demo",
-        "9999001234",
+        "My name is Asha Demo",
+        "खाता नंबर ९ ९ ९ ९ ० ० १ २ ३ ४।",
         "Amount paanch hazaar nahi, chhe hazaar hai.",
     ):
         result = client.post(f"{base}/message", headers=headers, json={"message": text})

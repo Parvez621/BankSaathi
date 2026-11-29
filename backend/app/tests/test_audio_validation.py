@@ -9,17 +9,17 @@ from app.services.audio_validation import (
 )
 
 
-def make_wav(duration=1, sample_rate=16000, channels=1):
+def make_wav(duration=1, sample_rate=16000, channels=1, sample_width=2):
     buffer = io.BytesIO()
 
     with wave.open(buffer, "wb") as wav:
         wav.setnchannels(channels)
-        wav.setsampwidth(2)
+        wav.setsampwidth(sample_width)
         wav.setframerate(sample_rate)
 
         samples = int(duration * sample_rate)
         wav.writeframes(
-            b"\x00\x00" * samples * channels
+            b"\x00" * sample_width * samples * channels
         )
 
     return buffer.getvalue()
@@ -63,3 +63,10 @@ def test_stereo_audio_rejected():
 
     with pytest.raises(AudioValidationError):
         validate_audio(audio)
+
+
+def test_eight_bit_and_truncated_wav_rejected():
+    with pytest.raises(AudioValidationError, match="16-bit"):
+        validate_audio(make_wav(sample_width=1))
+    with pytest.raises(AudioValidationError, match="sample data is incomplete"):
+        validate_audio(make_wav()[:-2])

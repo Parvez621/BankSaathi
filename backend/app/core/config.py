@@ -2,8 +2,9 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,6 +33,23 @@ class Settings(BaseSettings):
         if not len(self.demo_account_prefix) < self.demo_account_min_length <= self.demo_account_max_length:
             raise ValueError("Invalid demo account length range or prefix")
         return self
+
+    @field_validator("cors_origins")
+    @classmethod
+    def require_explicit_origins(cls, origins: list[str]):
+        for origin in origins:
+            parsed = urlsplit(origin)
+            if (
+                parsed.scheme not in ("http", "https")
+                or not parsed.hostname
+                or "*" in parsed.netloc
+                or parsed.username is not None
+                or parsed.path
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError("CORS origins must be explicit HTTP origins")
+        return origins
 
     model_config = SettingsConfigDict(
         env_file=".env",

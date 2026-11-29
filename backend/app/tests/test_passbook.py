@@ -27,8 +27,8 @@ def test_passbook_navigation_and_assistance(client):
     assert action("NEXT").status_code == 409
     assert action("BACK").json()["current_step"] == "practice"
     assert action("BACK").json()["current_step"] == "intro"
-    for step in ("practice", "result"):
-        result = client.post(f"{base}/message", headers=headers, json={"message": "Aage badho"})
+    for step, command in (("practice", "Aage"), ("result", "आगे बढ़ो")):
+        result = client.post(f"{base}/message", headers=headers, json={"message": command})
         assert result.json()["current_step"] == step
     assert action("NEXT").json()["state"] == "COMPLETED"
     assert action("MACHINE_ERROR").status_code == 409

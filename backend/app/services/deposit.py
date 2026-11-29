@@ -56,11 +56,11 @@ DIGITS = re.compile(
 )
 AMOUNT_PREFIX = re.compile(
     r"^(?:(?:(?:amount|rakam|रकम|राशि)(?:\s*(?:is|hai|है))?\s*[:=]?\s+)"
-    r"|(?:mujhe|mere ko|मुझे|i (?:want|would like) to deposit|deposit)\s+)*[₹ ]*"
+    r"|(?:mujhe|mere ko|मुझे|i (?:want|would like) to deposit|deposit)\s+)*(?:₹\s*)?"
 )
 AMOUNT_SUFFIX = re.compile(
     r"(?:\s+(?:rupee|rupees|rupaye|rupay|rs\.?|रुपये|रुपए|रूपये|रुपया|jama|जमा|"
-    r"karne|karna|karo|karni|करने|करना|hain|hai|हैं|है|please))+$"
+    r"करनी|karne|karna|karo|karni|करने|करना|hain|hai|हैं|है|please))+$"
 )
 NEGATION = re.compile(r"\s+(?:nahi[n]?|nahin|नहीं|नही|not)\s*[,;]?\s+")
 
@@ -77,7 +77,7 @@ def numeric_or_words(value: str) -> Decimal | None:
     for word in value.split():
         if word in SCALES:
             scale = SCALES[word]
-            if scale >= previous_scale:
+            if scale >= previous_scale or coefficient == 0 or (coefficient is None and total):
                 return None
             total += (1 if coefficient is None else coefficient) * scale
             coefficient = None
@@ -126,7 +126,29 @@ def valid_name(value: str) -> bool:
             or "\u0900" <= char <= "\u097f" and category.startswith(("L", "M"))
         )
 
-    return 2 <= len(value) <= 60 and value[0].isalpha() and all(map(name_character, value))
+    return (
+        2 <= len(value) <= 60
+        and len(value.split()) <= 5
+        and value[0].isalpha()
+        and sum(char.isalpha() for char in value) >= 2
+        and all(map(name_character, value))
+    )
+
+
+def account_digits(value: str) -> str | None:
+    value = value.removesuffix(".").removesuffix("।").strip()
+    if re.fullmatch(r"[0-9]+", value):
+        return value
+    words = value.casefold().split()
+    digits = []
+    for word in words:
+        if re.fullmatch(r"[0-9]", word):
+            digits.append(word)
+        elif word in ONES and 0 <= ONES[word] <= 9:
+            digits.append(str(ONES[word]))
+        else:
+            return None
+    return "".join(digits)
 
 
 def validate(field: FieldName, value: str, settings: Settings) -> str | None:
@@ -137,9 +159,11 @@ def validate(field: FieldName, value: str, settings: Settings) -> str | None:
         amount = parse_amount(value)
         return None if amount is None else format(amount, ".2f")
     if field == "account_holder":
+        value = value.removesuffix("।").strip()
         return " ".join(value.split()) if valid_name(value) else None
+    value = account_digits(value)
     if (
-        re.fullmatch(r"[0-9]+", value)
+        value
         and settings.demo_account_min_length <= len(value) <= settings.demo_account_max_length
         and value.startswith(settings.demo_account_prefix)
     ):
@@ -149,8 +173,8 @@ def validate(field: FieldName, value: str, settings: Settings) -> str | None:
 
 FIELD_LABELS = {
     "amount": r"amount|rakam|रकम|राशि",
-    "account_holder": r"account holder(?:'s)?(?: name)?|name|(?:mera )?naam|खाता धारक(?: का नाम)?|(?:मेरा )?नाम",
-    "account_number": r"account (?:number|no\.?)|khata (?:number|no\.?)|खाता (?:नंबर|संख्या|नम्बर)",
+    "account_holder": r"account holder(?:'s)?(?: name)?|(?:my )?name|(?:mera )?naam|खाता धारक(?: का नाम)?|(?:मेरा )?नाम",
+    "account_number": r"(?:my )?account (?:number|no\.?)|(?:mera )?khata (?:number|no\.?)|(?:मेरा )?खाता (?:नंबर|संख्या|नम्बर)",
 }
 
 

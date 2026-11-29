@@ -20,11 +20,11 @@ WORKFLOWS = {
     "debit-card-demo": r"\b(?:atm|debit)\s*card\b|(?:ए\s*टी\s*एम|डेबिट)\s*कार्ड",
 }
 COMMANDS = {
-    "BACK": r"back|go back|previous(?: step)?|(?:pichhe|peeche|piche) (?:jao|chalo)|पीछे जाओ",
-    "REPEAT": r"repeat|say (?:it )?again|(?:dobara|phir se) (?:batao|bolo)|(?:दोबारा|फिर से) बताओ",
+    "BACK": r"back|go back|previous(?: step)?|(?:pichhe|peeche|piche)(?: (?:jao|chalo))?|पीछे(?: जाओ)?",
+    "REPEAT": r"repeat|say (?:it )?again|(?:dobara|phir se)(?: (?:batao|bolo))?|(?:दोबारा|फिर से)(?: बताओ)?",
     "CANCEL": r"cancel(?: (?:the )?session| karo)?|radd karo|रद्द करो|कैंसल करो",
     "CONFIRM": r"confirm(?: (?:the )?details| karo)?|पुष्टि करें|कन्फर्म करो",
-    "NEXT": r"next(?: step)?|continue|aage (?:jao|chalo|badho)|आगे बढ़ो|अगला कदम",
+    "NEXT": r"next(?: step)?|continue|aage(?: (?:jao|chalo|badho))?|आगे(?: बढ़ो)?|अगला कदम",
     "MACHINE_ERROR": r"machine (?:error|jammed|(?:is )?stuck)|machine (?:atki|kharab) hai|मशीन (?:अटक गई|खराब है)",
 }
 INJECTION = re.compile(

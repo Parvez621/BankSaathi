@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+.venv
+**/.env
+**/.env.*
+**/__pycache__
+**/.pytest_cache
+**/*.pyc
+**/*.sqlite3*
+**/*.db*
+**/tests
+**/.gitignore

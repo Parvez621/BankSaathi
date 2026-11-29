@@ -13,8 +13,14 @@ TEST_KEY = "testing-secret"
 
 @pytest.fixture(autouse=True)
 def configure_mock(tmp_path, monkeypatch):
-    settings = Settings(speech_api_key=TEST_KEY, database_path=tmp_path / "speech.sqlite3")
-    monkeypatch.setitem(globals(), "client", TestClient(create_app(settings)))
+    settings = Settings(
+        speech_api_key=TEST_KEY, database_path=tmp_path / "speech.sqlite3",
+        azure_speech_resource=None, azure_speech_key=None,
+        app_env="development", allowed_hosts=["testserver"], _env_file=None,
+    )
+    with TestClient(create_app(settings)) as test_client:
+        monkeypatch.setitem(globals(), "client", test_client)
+        yield
 
 
 def make_wav():
@@ -72,7 +78,7 @@ def test_oversized_request():
     ).status_code == 413
 
 
-def test_production_mock_disabled(monkeypatch):
+def test_production_mock_disabled():
     client.app.state.settings.app_env = "production"
 
     assert upload().status_code == 503

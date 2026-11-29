@@ -1,0 +1,37 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    expose:
+      - "8000"
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      ALLOWED_HOSTS: '${ALLOWED_HOSTS:-["localhost","127.0.0.1","backend"]}'
+      CORS_ORIGINS: '${CORS_ORIGINS:-[]}'
+      DATABASE_PATH: /data/banksaathi.sqlite3
+      SESSION_TTL_SECONDS: ${SESSION_TTL_SECONDS:-86400}
+      DEMO_ACCOUNT_PREFIX: "${DEMO_ACCOUNT_PREFIX:-9999}"
+      DEMO_ACCOUNT_MIN_LENGTH: ${DEMO_ACCOUNT_MIN_LENGTH:-10}
+      DEMO_ACCOUNT_MAX_LENGTH: ${DEMO_ACCOUNT_MAX_LENGTH:-12}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      AZURE_SPEECH_KEY: ${AZURE_SPEECH_KEY:-}
+      AZURE_SPEECH_RESOURCE: ${AZURE_SPEECH_RESOURCE:-}
+      SPEECH_API_KEY: ${SPEECH_API_KEY:-}
+    volumes:
+      - banksaathi-data:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=2).close()"]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 10s
+
+volumes:
+  banksaathi-data:

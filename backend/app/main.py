@@ -5,11 +5,12 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 
 from app.api import forms, health, intents, sessions, speech, workflows
 from app.core.config import Settings, get_settings
-from app.services.journey import JourneyConflict
 from app.services.gemini import GeminiIntentProvider
+from app.services.journey import JourneyConflict
 from app.services.provider_limits import ProviderLimit
 from app.services.session_store import SessionStore, SessionUnavailable
 from app.services.transcription import AzureSpeechProvider
@@ -56,7 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type", "Authorization", "X-API-Key", "X-Session-ID"],
-        expose_headers=["Content-Disposition"],
+        expose_headers=["Content-Disposition", "Retry-After"],
     )
 
     @app.middleware("http")
@@ -80,6 +81,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(JourneyConflict)
     async def invalid_transition(request: Request, exc: JourneyConflict):
         return JSONResponse({"detail": str(exc)}, status_code=409)
+
+    @app.exception_handler(OperationalError)
+    async def database_unavailable(request: Request, exc: OperationalError):
+        return JSONResponse({"detail": "Session storage unavailable"}, status_code=503)
 
     for api in (health, workflows, speech, sessions, forms, intents):
         app.include_router(api.router, prefix="/api")

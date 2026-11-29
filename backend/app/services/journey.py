@@ -37,8 +37,8 @@ def snapshot(journey: Journey, message: str | None = None) -> SessionResponse:
     if fields.get("account_number"):
         fields["account_number"] = f"••••{fields['account_number'][-4:]}"
     step = journey.step
-    if step and journey.workflow_id == "passbook-update-demo":
-        step = passbook.public_step(step)
+    if journey.workflow_id == "passbook-update-demo" and journey.state not in ("COMPLETED", "CANCELLED"):
+        step = passbook.public_step(step or "intro")
     return SessionResponse(
         session_id=journey.id,
         workflow_id=journey.workflow_id,

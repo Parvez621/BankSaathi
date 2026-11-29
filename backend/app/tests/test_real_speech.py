@@ -2,7 +2,6 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.core.config import Settings
 from app.main import create_app
 from app.services.provider_limits import ProviderLimit
 from app.services.transcription import AzureSpeechProvider
@@ -18,10 +17,11 @@ def upload(client, headers=None, language="hi", audio=None):
     )
 
 
-def test_no_keys_and_production_docs(client, tmp_path):
+def test_no_keys_and_production_docs(client, settings, tmp_path):
     assert client.get("/api/speech/capabilities").json()["available"] is False
     assert upload(client).status_code == 503
-    with TestClient(create_app(Settings(app_env="production", database_path=tmp_path / "prod.sqlite3"))) as prod:
+    production = settings.model_copy(update={"app_env": "production", "database_path": tmp_path / "prod.sqlite3"})
+    with TestClient(create_app(production)) as prod:
         assert prod.get("/docs").status_code == 404
         assert prod.get("/openapi.json").status_code == 404
 
