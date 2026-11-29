@@ -3,7 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     speech_api_key: str | None = None
     database_path: Path = Path("banksaathi.sqlite3")
     session_ttl_seconds: int = Field(default=86400, ge=60, le=604800)
+    demo_account_prefix: str = Field(default="9999", pattern=r"^[0-9]{4,12}$")
+    demo_account_min_length: int = Field(default=10, ge=8, le=24)
+    demo_account_max_length: int = Field(default=12, ge=8, le=24)
+
+    @model_validator(mode="after")
+    def validate_demo_account_format(self):
+        if not len(self.demo_account_prefix) < self.demo_account_min_length <= self.demo_account_max_length:
+            raise ValueError("Invalid demo account length range or prefix")
+        return self
 
     model_config = SettingsConfigDict(
         env_file=".env",

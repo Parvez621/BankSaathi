@@ -20,6 +20,10 @@ class CreateSession(StrictInput):
     language: Language
 
 
+class SessionMessage(StrictInput):
+    message: str = Field(min_length=1, max_length=500)
+
+
 class SimpleAction(StrictInput):
     action: Literal["CONFIRM", "BACK", "REPEAT", "CANCEL", "NEXT", "MACHINE_ERROR"]
 
@@ -48,3 +52,7 @@ class SessionResponse(BaseModel):
 
 class CreatedSession(SessionResponse):
     session_token: str
+
+
+class DepositReview(BaseModel):
+    account_number: str

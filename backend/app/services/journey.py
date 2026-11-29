@@ -1,4 +1,8 @@
-from app.schemas.session import Action, SessionResponse
+from decimal import Decimal
+
+from app.core.config import Settings
+from app.schemas.session import Action, FieldName, SessionResponse
+from app.services import deposit
 from app.services.session_store import Journey
 
 
@@ -28,9 +32,10 @@ def localized(journey: Journey, en: str, hi: str) -> str:
 
 def snapshot(journey: Journey, message: str | None = None) -> SessionResponse:
     if message is None:
-        message = localized(journey, "Simulation session started.", "Simulation session shuru ho gaya.")
-        if journey.state == "CANCELLED":
-            message = localized(journey, "Session cancelled.", "Session radd kar diya gaya.")
+        message = current_message(journey)
+    fields = journey.fields.copy()
+    if fields.get("account_number"):
+        fields["account_number"] = f"••••{fields['account_number'][-4:]}"
     return SessionResponse(
         session_id=journey.id,
         workflow_id=journey.workflow_id,
@@ -38,20 +43,103 @@ def snapshot(journey: Journey, message: str | None = None) -> SessionResponse:
         language=journey.language,
         current_step=journey.step,
         assistant_message=message,
-        fields=journey.fields,
+        fields=fields,
         missing_fields=[field for field, value in journey.fields.items() if value is None],
         requires_confirmation=journey.state == "AWAITING_CONFIRMATION",
     )
 
 
-def act(journey: Journey, action: Action) -> SessionResponse:
-    if action.action == "REPEAT":
-        return snapshot(journey)
+def initial_fields(workflow_id: str) -> tuple[str | None, dict]:
+    if workflow_id == "deposit-slip-demo":
+        return "amount", dict.fromkeys(deposit.FIELDS)
+    return None, {}
+
+
+def current_message(journey: Journey) -> str:
+    if journey.state == "CANCELLED":
+        return localized(journey, "Session cancelled.", "Session radd kar diya gaya.")
+    if journey.state == "COMPLETED":
+        return localized(journey, "The demo deposit slip is ready to download.", "Demo deposit slip download ke liye taiyar hai.")
+    if journey.state == "AWAITING_CONFIRMATION":
+        amount = deposit.indian_format(Decimal(journey.fields["amount"]))
+        holder = journey.fields["account_holder"]
+        ending = journey.fields["account_number"][-4:]
+        return localized(
+            journey,
+            f"Demo deposit: INR {amount}, {holder}, account ending in {ending}. Please confirm the details.",
+            f"Demo jama: {amount} rupaye, {holder}, khata {ending} par khatam hota hai. Jankari confirm karein.",
+        )
+    if journey.workflow_id == "deposit-slip-demo" and journey.step in deposit.PROMPTS:
+        return localized(journey, *deposit.PROMPTS[journey.step])
+    return localized(journey, "Simulation session started.", "Simulation session shuru ho gaya.")
+
+
+def ensure_active(journey: Journey):
     if journey.state in ("COMPLETED", "CANCELLED"):
         raise JourneyConflict("The session has already ended")
+
+
+def set_deposit_field(journey: Journey, field: FieldName, value: str | None, settings: Settings):
+    if value is not None and deposit.mentions_secret(value):
+        return snapshot(journey, localized(journey, *deposit.SECRET_WARNING))
+    validated = deposit.validate(field, value, settings) if value is not None else None
+    journey.fields = {**journey.fields, field: validated}
+    missing = next((item for item in deposit.FIELDS if journey.fields[item] is None), None)
+    if journey.state == "CREATED":
+        transition(journey, "COLLECTING")
+    transition(journey, "COLLECTING" if missing else "AWAITING_CONFIRMATION")
+    journey.step = (field if validated is None else missing) or "confirmation"
+    if value is not None and validated is None:
+        messages = {
+            "amount": ("I couldn't determine one valid amount. Enter an exact amount, such as 5000.",
+                       "Ek saaf rakam batayein, jaise 5000."),
+            "account_holder": ("Enter a fictional name using letters and ordinary name punctuation.",
+                               "Kalpanik naam aksharon mein batayein."),
+            "account_number": (
+                f"Enter a synthetic number starting with {settings.demo_account_prefix}, with "
+                f"{settings.demo_account_min_length} to {settings.demo_account_max_length} digits.",
+                f"{settings.demo_account_prefix} se shuru hone wala {settings.demo_account_min_length} se "
+                f"{settings.demo_account_max_length} ankon ka demo khata number batayein.",
+            ),
+        }
+        return snapshot(journey, localized(journey, *messages[field]))
+    return snapshot(journey)
+
+
+def receive_message(journey: Journey, text: str, settings: Settings) -> SessionResponse:
+    ensure_active(journey)
+    if deposit.mentions_secret(text):
+        return snapshot(journey, localized(journey, *deposit.SECRET_WARNING))
+    if journey.workflow_id != "deposit-slip-demo":
+        return snapshot(journey, localized(journey, "Use the available simulation actions.", "Simulation ke actions ka istemal karein."))
+    field, value = deposit.labeled_field(text)
+    if field is None and journey.step == "confirmation" and deposit.resembles_amount(text):
+        field = "amount"
+    if field is None and journey.step in deposit.FIELDS:
+        field = journey.step
+    if field is None:
+        return snapshot(journey, localized(journey, "Confirm, or specify which field to change.", "Confirm karein ya batayein kaunsi jankari badalni hai."))
+    return set_deposit_field(journey, field, value, settings)
+
+
+def act(journey: Journey, action: Action, settings: Settings) -> SessionResponse:
+    if action.action == "REPEAT":
+        return snapshot(journey)
+    ensure_active(journey)
     if action.action == "CANCEL":
         transition(journey, "CANCELLED")
         journey.step = None
         journey.fields = {}
         return snapshot(journey)
+    if journey.workflow_id == "deposit-slip-demo":
+        if action.action == "CONFIRM":
+            transition(journey, "COMPLETED")
+            journey.step = None
+            return snapshot(journey)
+        if action.action == "CORRECT":
+            return set_deposit_field(journey, action.field, action.value, settings)
+        if action.action == "BACK":
+            index = 3 if journey.step == "confirmation" else deposit.FIELDS.index(journey.step)
+            if index:
+                return set_deposit_field(journey, deposit.FIELDS[index - 1], None, settings)
     raise JourneyConflict("This action is unavailable in the current state")

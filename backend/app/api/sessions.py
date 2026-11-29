@@ -7,8 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from app.schemas.session import Action, CreatedSession, CreateSession, SessionResponse
-from app.services.journey import act, snapshot
+from app.core.config import Settings
+from app.schemas.session import Action, CreatedSession, CreateSession, DepositReview, SessionMessage, SessionResponse
+from app.services.journey import JourneyConflict, act, initial_fields, receive_message, snapshot
 from app.services.session_store import SessionStore
 
 
@@ -62,13 +63,19 @@ def get_store(request: Request) -> SessionStore:
     return request.app.state.session_store
 
 
+def get_app_settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
 Store = Annotated[SessionStore, Depends(get_store)]
 Token = Annotated[str, Depends(require_token)]
+AppSettings = Annotated[Settings, Depends(get_app_settings)]
 
 
 @router.post("", status_code=201, response_model=CreatedSession)
 def create_session(data: CreateSession, store: Store):
-    journey, token = store.create(data.workflow_id, data.language, None, {})
+    step, fields = initial_fields(data.workflow_id)
+    journey, token = store.create(data.workflow_id, data.language, step, fields)
     return CreatedSession(**snapshot(journey).model_dump(), session_token=token)
 
 
@@ -79,6 +86,21 @@ def get_session(session_id: UUID, store: Store, token: Token):
 
 
 @router.post("/{session_id}/action", response_model=SessionResponse)
-def session_action(session_id: UUID, action: Action, store: Store, token: Token):
+def session_action(session_id: UUID, action: Action, store: Store, token: Token, settings: AppSettings):
     with store.open(str(session_id), token, write=True) as journey:
-        return act(journey, action)
+        return act(journey, action, settings)
+
+
+@router.post("/{session_id}/message", response_model=SessionResponse)
+def session_message(session_id: UUID, data: SessionMessage, store: Store, token: Token, settings: AppSettings):
+    with store.open(str(session_id), token, write=True) as journey:
+        return receive_message(journey, data.message, settings)
+
+
+@router.get("/{session_id}/review", response_model=DepositReview)
+def review_deposit(session_id: UUID, store: Store, token: Token):
+    with store.open(str(session_id), token) as journey:
+        account = journey.fields.get("account_number")
+        if not account:
+            raise JourneyConflict("An account number is unavailable for review")
+        return DepositReview(account_number=account)
