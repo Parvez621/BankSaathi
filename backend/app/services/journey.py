@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from app.core.config import Settings
 from app.schemas.session import Action, CorrectAction, FieldName, SessionResponse, SimpleAction
-from app.services import deposit, intent
+from app.services import deposit, intent, passbook
 from app.services.session_store import Journey
 
 
@@ -12,7 +12,7 @@ class JourneyConflict(Exception):
 
 TRANSITIONS = {
     "CREATED": {"COLLECTING", "CANCELLED"},
-    "COLLECTING": {"AWAITING_CONFIRMATION", "CANCELLED"},
+    "COLLECTING": {"AWAITING_CONFIRMATION", "COMPLETED", "CANCELLED"},
     "AWAITING_CONFIRMATION": {"COLLECTING", "COMPLETED", "CANCELLED"},
     "COMPLETED": set(),
     "CANCELLED": set(),
@@ -36,12 +36,15 @@ def snapshot(journey: Journey, message: str | None = None) -> SessionResponse:
     fields = journey.fields.copy()
     if fields.get("account_number"):
         fields["account_number"] = f"••••{fields['account_number'][-4:]}"
+    step = journey.step
+    if step and journey.workflow_id == "passbook-update-demo":
+        step = passbook.public_step(step)
     return SessionResponse(
         session_id=journey.id,
         workflow_id=journey.workflow_id,
         state=journey.state,
         language=journey.language,
-        current_step=journey.step,
+        current_step=step,
         assistant_message=message,
         fields=fields,
         missing_fields=[field for field, value in journey.fields.items() if value is None],
@@ -52,12 +55,25 @@ def snapshot(journey: Journey, message: str | None = None) -> SessionResponse:
 def initial_fields(workflow_id: str) -> tuple[str | None, dict]:
     if workflow_id == "deposit-slip-demo":
         return "amount", dict.fromkeys(deposit.FIELDS)
+    if workflow_id == "passbook-update-demo":
+        return "intro", {}
     return None, {}
 
 
 def current_message(journey: Journey) -> str:
     if journey.state == "CANCELLED":
         return localized(journey, "Session cancelled.", "Session radd kar diya gaya.")
+    if journey.workflow_id == "passbook-update-demo":
+        if journey.state == "COMPLETED":
+            return localized(journey, *passbook.DONE_MESSAGE)
+        # Older sessions may have been created before the guided steps were added.
+        return localized(journey, *passbook.STEPS[passbook.public_step(journey.step or "intro")])
+    if journey.workflow_id == "debit-card-demo":
+        return localized(
+            journey,
+            "Debit card simulation preview. For a real card request, contact bank staff through an official channel.",
+            "Debit card simulation ka preview. Asli card request ke liye bank ke official channel se staff se sampark karein.",
+        )
     if journey.state == "COMPLETED":
         return localized(journey, "The demo deposit slip is ready to download.", "Demo deposit slip download ke liye taiyar hai.")
     if journey.state == "AWAITING_CONFIRMATION":
@@ -121,8 +137,13 @@ def receive_message(journey: Journey, text: str, settings: Settings) -> SessionR
         if parsed.action == "CORRECT":
             return act(journey, CorrectAction(action="CORRECT", field=parsed.field), settings)
         return act(journey, SimpleAction(action=parsed.action), settings)
+    if journey.workflow_id == "passbook-update-demo":
+        if parsed.workflow_id == journey.workflow_id:
+            return snapshot(journey)
+        return snapshot(journey, localized(journey, "For this simulation, say next, back, repeat, machine error, or cancel.",
+                                           "Simulation mein aage, pichhe, dobara batao, machine error, ya cancel bolein."))
     if journey.workflow_id != "deposit-slip-demo":
-        return snapshot(journey, localized(journey, "Use the available simulation actions.", "Simulation ke actions ka istemal karein."))
+        return snapshot(journey)
     field, value = deposit.labeled_field(text)
     if field is None and (parsed.ambiguous or parsed.workflow_id):
         if parsed.workflow_id == journey.workflow_id and not deposit.resembles_amount(text):
@@ -153,6 +174,8 @@ def act(journey: Journey, action: Action, settings: Settings) -> SessionResponse
         return snapshot(journey)
     if journey.workflow_id == "deposit-slip-demo":
         if action.action == "CONFIRM":
+            if journey.state != "AWAITING_CONFIRMATION":
+                raise JourneyConflict("Complete the deposit details before confirming")
             transition(journey, "COMPLETED")
             journey.step = None
             return snapshot(journey)
@@ -162,4 +185,10 @@ def act(journey: Journey, action: Action, settings: Settings) -> SessionResponse
             index = 3 if journey.step == "confirmation" else deposit.FIELDS.index(journey.step)
             if index:
                 return set_deposit_field(journey, deposit.FIELDS[index - 1], None, settings)
+    if journey.workflow_id == "passbook-update-demo":
+        move = passbook.navigate(journey.step or "intro", action.action)
+        if move:
+            transition(journey, move.state)
+            journey.step = move.step
+            return snapshot(journey)
     raise JourneyConflict("This action is unavailable in the current state")
