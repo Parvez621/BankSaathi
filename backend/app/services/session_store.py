@@ -54,6 +54,7 @@ class SessionStore:
     def _delete_expired(db: Session, now: int):
         db.execute(delete(Journey).where(Journey.expires_at <= now))
 
+    @contextmanager
     def create(self, workflow_id: str, language: str, step: str | None, fields: dict):
         token = secrets.token_urlsafe(32)
         now = int(time.time())
@@ -67,10 +68,10 @@ class SessionStore:
             fields=fields,
             expires_at=now + self.ttl_seconds,
         )
-        with Session(self.engine, expire_on_commit=False) as db, db.begin():
+        with Session(self.engine) as db, db.begin():
             self._delete_expired(db, now)
             db.add(journey)
-        return journey, token
+            yield journey, token
 
     @contextmanager
     def open(self, session_id: str, token: str, *, write: bool = False):

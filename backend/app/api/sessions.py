@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import Settings
 from app.schemas.session import Action, CreatedSession, CreateSession, DepositReview, SessionMessage, SessionResponse
+from app.services.intent import classify
 from app.services.journey import JourneyConflict, act, initial_fields, receive_message, snapshot
 from app.services.session_store import SessionStore
 
@@ -73,10 +74,20 @@ AppSettings = Annotated[Settings, Depends(get_app_settings)]
 
 
 @router.post("", status_code=201, response_model=CreatedSession)
-def create_session(data: CreateSession, store: Store):
-    step, fields = initial_fields(data.workflow_id)
-    journey, token = store.create(data.workflow_id, data.language, step, fields)
-    return CreatedSession(**snapshot(journey).model_dump(), session_token=token)
+def create_session(data: CreateSession, store: Store, settings: AppSettings):
+    opening = classify(data.message) if data.message else None
+    workflow_id = data.workflow_id or (opening.workflow_id if opening else None)
+    if not workflow_id:
+        detail = "Choose one workflow or describe one banking task."
+        if data.language == "hi":
+            detail = "Ek workflow chunein ya banking ka ek kaam batayein."
+        raise HTTPException(422, detail)
+    step, fields = initial_fields(workflow_id)
+    with store.create(workflow_id, data.language, step, fields) as (journey, token):
+        result = snapshot(journey)
+        if opening and not opening.action:
+            result = receive_message(journey, data.message, settings)
+        return CreatedSession(**result.model_dump(), session_token=token)
 
 
 @router.get("/{session_id}", response_model=SessionResponse)

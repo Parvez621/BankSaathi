@@ -6,9 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import forms, health, sessions, speech, workflows
+from app.api import forms, health, intents, sessions, speech, workflows
 from app.core.config import Settings, get_settings
 from app.services.journey import JourneyConflict
+from app.services.gemini import GeminiIntentProvider
+from app.services.provider_limits import ProviderLimit
 from app.services.session_store import SessionStore, SessionUnavailable
 
 
@@ -36,6 +38,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.session_store = store
     app.state.settings = settings
+    app.state.intent_provider = (
+        GeminiIntentProvider(settings.gemini_api_key.get_secret_value(), settings.gemini_model)
+        if settings.gemini_api_key and settings.gemini_model else None
+    )
+    app.state.intent_limit = ProviderLimit(concurrency=2, per_minute=12, per_owner=4)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(
         CORSMiddleware,
@@ -68,7 +75,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def invalid_transition(request: Request, exc: JourneyConflict):
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
-    for api in (health, workflows, speech, sessions, forms):
+    for api in (health, workflows, speech, sessions, forms, intents):
         app.include_router(api.router, prefix="/api")
     return app
 

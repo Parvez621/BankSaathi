@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 Language = Literal["en", "hi"]
@@ -16,8 +16,15 @@ class StrictInput(BaseModel):
 
 
 class CreateSession(StrictInput):
-    workflow_id: WorkflowID
     language: Language
+    workflow_id: WorkflowID | None = None
+    message: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def require_workflow_or_message(self):
+        if self.workflow_id is None and self.message is None:
+            raise ValueError("A workflow or an opening message is required")
+        return self
 
 
 class SessionMessage(StrictInput):

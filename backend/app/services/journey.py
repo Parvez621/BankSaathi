@@ -1,8 +1,8 @@
 from decimal import Decimal
 
 from app.core.config import Settings
-from app.schemas.session import Action, FieldName, SessionResponse
-from app.services import deposit
+from app.schemas.session import Action, CorrectAction, FieldName, SessionResponse, SimpleAction
+from app.services import deposit, intent
 from app.services.session_store import Journey
 
 
@@ -82,6 +82,8 @@ def ensure_active(journey: Journey):
 def set_deposit_field(journey: Journey, field: FieldName, value: str | None, settings: Settings):
     if value is not None and deposit.mentions_secret(value):
         return snapshot(journey, localized(journey, *deposit.SECRET_WARNING))
+    if value is not None and intent.INJECTION.search(intent.clean(value)):
+        return snapshot(journey, localized(journey, *deposit.PROMPTS[field]))
     validated = deposit.validate(field, value, settings) if value is not None else None
     journey.fields = {**journey.fields, field: validated}
     missing = next((item for item in deposit.FIELDS if journey.fields[item] is None), None)
@@ -107,12 +109,30 @@ def set_deposit_field(journey: Journey, field: FieldName, value: str | None, set
 
 
 def receive_message(journey: Journey, text: str, settings: Settings) -> SessionResponse:
+    parsed = intent.classify(text)
+    if parsed.action == "REPEAT":
+        return snapshot(journey)
     ensure_active(journey)
     if deposit.mentions_secret(text):
         return snapshot(journey, localized(journey, *deposit.SECRET_WARNING))
+    if parsed.blocked:
+        return snapshot(journey, localized(journey, "Please enter the requested detail or a session command.", "Maangi hui jankari ya session command batayein."))
+    if parsed.action:
+        if parsed.action == "CORRECT":
+            return act(journey, CorrectAction(action="CORRECT", field=parsed.field), settings)
+        return act(journey, SimpleAction(action=parsed.action), settings)
     if journey.workflow_id != "deposit-slip-demo":
         return snapshot(journey, localized(journey, "Use the available simulation actions.", "Simulation ke actions ka istemal karein."))
     field, value = deposit.labeled_field(text)
+    if field is None and (parsed.ambiguous or parsed.workflow_id):
+        if parsed.workflow_id == journey.workflow_id and not deposit.resembles_amount(text):
+            return snapshot(journey)
+        if parsed.workflow_id != journey.workflow_id and journey.step != "amount":
+            return snapshot(journey, localized(journey, "Please answer the current question or specify a field to correct.", "Abhi poochhi gayi jankari ya badalne wala field batayein."))
+    if field is None and deposit.NEGATION.search(intent.clean(text)) and deposit.parse_amount(text) is not None:
+        field = "amount"
+    if field is None and parsed.workflow_id == journey.workflow_id and deposit.resembles_amount(text):
+        field = "amount"
     if field is None and journey.step == "confirmation" and deposit.resembles_amount(text):
         field = "amount"
     if field is None and journey.step in deposit.FIELDS:
