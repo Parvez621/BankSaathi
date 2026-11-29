@@ -1,29 +1,20 @@
 
 import io
 import wave
-from types import SimpleNamespace
-
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
-from app.api import speech
+from app.core.config import Settings
+from app.main import create_app
 
 
-client = TestClient(app)
 TEST_KEY = "testing-secret"
 
 
 @pytest.fixture(autouse=True)
-def configure_mock(monkeypatch):
-    monkeypatch.setattr(
-        speech,
-        "get_settings",
-        lambda: SimpleNamespace(
-            speech_api_key=TEST_KEY,
-            app_env="development",
-        ),
-    )
+def configure_mock(tmp_path, monkeypatch):
+    settings = Settings(speech_api_key=TEST_KEY, database_path=tmp_path / "speech.sqlite3")
+    monkeypatch.setitem(globals(), "client", TestClient(create_app(settings)))
 
 
 def make_wav():
@@ -82,14 +73,7 @@ def test_oversized_request():
 
 
 def test_production_mock_disabled(monkeypatch):
-    monkeypatch.setattr(
-        speech,
-        "get_settings",
-        lambda: SimpleNamespace(
-            speech_api_key=TEST_KEY,
-            app_env="production",
-        ),
-    )
+    client.app.state.settings.app_env = "production"
 
     assert upload().status_code == 503
 

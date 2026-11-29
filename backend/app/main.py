@@ -12,6 +12,7 @@ from app.services.journey import JourneyConflict
 from app.services.gemini import GeminiIntentProvider
 from app.services.provider_limits import ProviderLimit
 from app.services.session_store import SessionStore, SessionUnavailable
+from app.services.transcription import AzureSpeechProvider
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -43,6 +44,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.gemini_api_key and settings.gemini_model else None
     )
     app.state.intent_limit = ProviderLimit(concurrency=2, per_minute=12, per_owner=4)
+    app.state.speech_provider = (
+        AzureSpeechProvider(settings.azure_speech_resource, settings.azure_speech_key.get_secret_value())
+        if settings.azure_speech_resource and settings.azure_speech_key else None
+    )
+    app.state.speech_limit = ProviderLimit(concurrency=3, per_minute=30, per_owner=12)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(
         CORSMiddleware,

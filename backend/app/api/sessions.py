@@ -1,4 +1,3 @@
-import asyncio
 import re
 from typing import Annotated
 from uuid import UUID
@@ -8,29 +7,11 @@ from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import Settings
+from app.core.request_body import read_bounded_body
 from app.schemas.session import Action, CreatedSession, CreateSession, DepositReview, SessionMessage, SessionResponse
 from app.services.intent import classify
 from app.services.journey import JourneyConflict, act, initial_fields, receive_message, snapshot
 from app.services.session_store import SessionStore
-
-
-async def read_bounded_body(request: Request, limit: int) -> bytes:
-    length = request.headers.get("content-length")
-    if length is not None:
-        if not re.fullmatch(r"[0-9]{1,18}", length):
-            raise HTTPException(400, "Invalid Content-Length")
-        if int(length) > limit:
-            raise HTTPException(413, "Request too large")
-    body = bytearray()
-    try:
-        async with asyncio.timeout(15):
-            async for chunk in request.stream():
-                if len(body) + len(chunk) > limit:
-                    raise HTTPException(413, "Request too large")
-                body.extend(chunk)
-    except TimeoutError:
-        raise HTTPException(408, "Request body timed out") from None
-    return bytes(body)
 
 
 class BoundedRoute(APIRoute):
