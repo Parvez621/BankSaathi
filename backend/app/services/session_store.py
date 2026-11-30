@@ -5,9 +5,16 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
-from sqlalchemy import JSON, String, create_engine, delete
+from sqlalchemy import JSON, String, create_engine, delete, func, select
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+
+
+MAX_STORED_SESSIONS = 5000
+
+
+class SessionCapacityReached(Exception):
+    pass
 
 
 class SessionUnavailable(Exception):
@@ -22,6 +29,7 @@ class Journey(Base):
     __tablename__ = "workflow_sessions"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    review_revision: Mapped[int] = mapped_column(server_default="0")
     token_hash: Mapped[str] = mapped_column(String(64))
     workflow_id: Mapped[str]
     language: Mapped[str]
@@ -43,7 +51,12 @@ class SessionStore:
         )
 
     def initialize(self):
-        Base.metadata.create_all(self.engine)
+        with self.engine.begin() as db:
+            db.exec_driver_sql("BEGIN IMMEDIATE")
+            Base.metadata.create_all(db)
+            columns = db.exec_driver_sql("PRAGMA table_info(workflow_sessions)")
+            if "review_revision" not in {row[1] for row in columns}:
+                db.exec_driver_sql("ALTER TABLE workflow_sessions ADD COLUMN review_revision INTEGER NOT NULL DEFAULT 0")
         self.cleanup()
 
     def cleanup(self):
@@ -61,6 +74,7 @@ class SessionStore:
         journey = Journey(
             id=str(uuid4()),
             token_hash=token_hash(token),
+            review_revision=0,
             workflow_id=workflow_id,
             language=language,
             state="CREATED",
@@ -69,7 +83,10 @@ class SessionStore:
             expires_at=now + self.ttl_seconds,
         )
         with Session(self.engine) as db, db.begin():
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             self._delete_expired(db, now)
+            if db.scalar(select(func.count()).select_from(Journey)) >= MAX_STORED_SESSIONS:
+                raise SessionCapacityReached
             db.add(journey)
             yield journey, token
 

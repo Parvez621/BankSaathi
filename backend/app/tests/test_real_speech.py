@@ -78,6 +78,7 @@ def test_speech_failures_and_redaction(client, mode, expected, caplog):
     session, headers = create(client)
     headers["X-Session-ID"] = session["session_id"]
     response = upload(client, headers)
+    assert response.json()["detail"]["code"] == {"silence": "no_speech", "secret": "sensitive_credential"}.get(mode, "provider_unavailable")
     assert response.status_code == expected
     assert "provider details" not in response.text
     assert "7259" not in response.text

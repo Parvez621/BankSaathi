@@ -62,7 +62,7 @@ AMOUNT_SUFFIX = re.compile(
     r"(?:\s+(?:rupee|rupees|rupaye|rupay|rs\.?|रुपये|रुपए|रूपये|रुपया|jama|जमा|"
     r"करनी|karne|karna|karo|karni|करने|करना|hain|hai|हैं|है|please))+$"
 )
-NEGATION = re.compile(r"\s+(?:nahi[n]?|nahin|नहीं|नही|not)\s*[,;]?\s+")
+NEGATION = re.compile(r"(?:^not\s+|\s+(?:nahi[n]?|nahin|नहीं|नही|not)\s*[,;]?\s+)")
 
 
 def numeric_or_words(value: str) -> Decimal | None:
@@ -93,13 +93,22 @@ def parse_amount(value: str) -> Decimal | None:
     value = normalize(value).casefold().strip(" !?।")
     if value.endswith(".") and not value.endswith(".."):
         value = value[:-1]
-    parts = NEGATION.split(value)
+    if value.startswith("not "):
+        # A clear pause separates the rejected amount from its replacement.
+        match = re.fullmatch(r"not (.+?),\s+(.+)", value)
+        if not match:
+            return None
+        parts = list(match.groups())
+        selected = 1
+    else:
+        parts = NEGATION.split(value)
+        selected = 0 if re.search(r"\snot\b", value) else -1
     if len(parts) > 2:
         return None
     candidates = [numeric_or_words(part.strip()) for part in parts]
     if any(candidate is None or not 0 < candidate <= MAX_AMOUNT for candidate in candidates):
         return None
-    return candidates[-1].quantize(Decimal("0.01"))
+    return candidates[selected].quantize(Decimal("0.01"))
 
 
 def resembles_amount(text: str) -> bool:

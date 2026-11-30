@@ -8,6 +8,11 @@ from test_sessions import client, create, settings
 
 @pytest.mark.parametrize(("utterance", "amount"), [
     ("Mujhe paanch hazaar rupaye jama karne hain.", "5000"),
+    ("500 not 5000", "500"),
+    ("Not 500, 5000", "5000"),
+    ("5000 nahi 500", "500"),
+    ("Five thousand rupees", "5000"),
+    ("Paanch hazaar rupaye", "5000"),
     ("Paanch hazaar", "5000"),
     ("500 nahi 5000", "5000"),
     ("Do hazaar paanch sau", "2500"),
@@ -20,7 +25,7 @@ def test_amount(utterance, amount):
 
 
 @pytest.mark.parametrize("utterance", [
-    "500 or 5000", "maybe 500", "5 hazaar 6 hazaar", "100,00", "0",
+    "not 500 5000", "500 not 600 or 700", "500 or 5000", "maybe 500", "5 hazaar 6 hazaar", "100,00", "0",
     "-500", "500.001", "10000000", "5-6 thousand", "5 000", "50000000000000000000000000",
 ])
 def test_unsafe_amounts(utterance):
@@ -45,12 +50,13 @@ def test_deposit_flow(client):
     assert message("1234567890")["fields"]["account_number"] is None
     assert message("9999001234")["fields"]["account_number"] == "••••1234"
     assert "9999001234" not in client.get(base, headers=headers).text
-    assert client.get(f"{base}/review", headers=headers).json() == {"account_number": "9999001234"}
+    assert client.get(f"{base}/review", headers=headers).json()["account_number"] == "9999001234"
     assert message("Amount paanch hazaar nahi, chhe hazaar hai.")["fields"]["amount"] == "6000.00"
     assert message("500 or 5000")["state"] == "COLLECTING"
     assert action(action="CONFIRM").status_code == 409
-    assert action(action="CORRECT", field="amount", value="6000").json()["requires_confirmation"]
-    assert action(action="CONFIRM").json()["state"] == "COMPLETED"
+    review = action(action="CORRECT", field="amount", value="6000").json()
+    assert review["requires_confirmation"]
+    assert action(action="CONFIRM", review_revision=review["review_revision"]).json()["state"] == "COMPLETED"
     assert action(action="CORRECT", field="amount", value="9000").status_code == 409
 
 

@@ -49,6 +49,19 @@ def clean(text: str) -> str:
     return " ".join(deposit.normalize(text).casefold().strip(" .!?,।").split())
 
 
+def is_affirmative(text: str) -> bool:
+    value = clean(text).replace(",", "")
+    return value in {"haan sahi hai", "theek hai", "yes confirm", "sab sahi hai",
+                     "हाँ सही है", "हां सही है", "ठीक है", "सब सही है"}
+
+
+def needs_help(text: str) -> bool:
+    return clean(text).replace("’", "'") in {
+        "i do not know", "i don't know", "mujhe nahi pata", "samajh nahi aaya",
+        "help karo", "dobara batao", "मुझे नहीं पता", "समझ नहीं आया", "मदद करो", "दोबारा बताओ",
+    }
+
+
 def classify(text: str) -> Intent:
     value = clean(text)
     if deposit.mentions_secret(value) or INJECTION.search(value):

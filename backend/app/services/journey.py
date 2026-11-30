@@ -1,12 +1,16 @@
 from decimal import Decimal
 
 from app.core.config import Settings
-from app.schemas.session import Action, CorrectAction, FieldName, SessionResponse, SimpleAction
+from app.schemas.session import Action, ConfirmAction, CorrectAction, FieldName, SessionResponse, SimpleAction
 from app.services import deposit, intent, passbook
 from app.services.session_store import Journey
 
 
 class JourneyConflict(Exception):
+    pass
+
+
+class ReviewChanged(JourneyConflict):
     pass
 
 
@@ -23,6 +27,7 @@ def transition(journey: Journey, state: str):
     if journey.state != state:
         if state not in TRANSITIONS[journey.state]:
             raise JourneyConflict("This action is unavailable in the current state")
+        journey.review_revision += 1
         journey.state = state
 
 
@@ -41,6 +46,7 @@ def snapshot(journey: Journey, message: str | None = None) -> SessionResponse:
         step = passbook.public_step(step or "intro")
     return SessionResponse(
         session_id=journey.id,
+        review_revision=journey.review_revision,
         workflow_id=journey.workflow_id,
         state=journey.state,
         language=journey.language,
@@ -100,7 +106,10 @@ def set_deposit_field(journey: Journey, field: FieldName, value: str | None, set
         return snapshot(journey, localized(journey, *deposit.SECRET_WARNING))
     if value is not None and intent.INJECTION.search(intent.clean(value)):
         return snapshot(journey, localized(journey, *deposit.PROMPTS[field]))
+    if value and intent.needs_help(value):
+        return snapshot(journey, localized(journey, *deposit.PROMPTS[field]))
     validated = deposit.validate(field, value, settings) if value is not None else None
+    journey.review_revision += 1
     journey.fields = {**journey.fields, field: validated}
     missing = next((item for item in deposit.FIELDS if journey.fields[item] is None), None)
     if journey.state == "CREATED":
@@ -124,9 +133,13 @@ def set_deposit_field(journey: Journey, field: FieldName, value: str | None, set
     return snapshot(journey)
 
 
-def receive_message(journey: Journey, text: str, settings: Settings) -> SessionResponse:
+def receive_message(journey: Journey, text: str, settings: Settings, review_revision: int | None = None) -> SessionResponse:
     parsed = intent.classify(text)
     if parsed.action == "REPEAT":
+        return snapshot(journey)
+    if parsed.action == "CONFIRM" or intent.is_affirmative(text):
+        if journey.state == "AWAITING_CONFIRMATION" or parsed.action == "CONFIRM" or (review_revision is not None and review_revision != journey.review_revision):
+            return act(journey, ConfirmAction(action="CONFIRM", review_revision=review_revision), settings)
         return snapshot(journey)
     ensure_active(journey)
     if deposit.mentions_secret(text):
@@ -145,6 +158,8 @@ def receive_message(journey: Journey, text: str, settings: Settings) -> SessionR
     if journey.workflow_id != "deposit-slip-demo":
         return snapshot(journey)
     field, value = deposit.labeled_field(text)
+    if field is None and parsed.ambiguous and journey.step == "confirmation" and deposit.resembles_amount(text):
+        return set_deposit_field(journey, "amount", text, settings)
     if field is None and (parsed.ambiguous or parsed.workflow_id):
         if parsed.workflow_id == journey.workflow_id and not deposit.resembles_amount(text):
             return snapshot(journey)
@@ -166,6 +181,8 @@ def receive_message(journey: Journey, text: str, settings: Settings) -> SessionR
 def act(journey: Journey, action: Action, settings: Settings) -> SessionResponse:
     if action.action == "REPEAT":
         return snapshot(journey)
+    if isinstance(action, ConfirmAction) and action.review_revision != journey.review_revision:
+        raise ReviewChanged("Review details changed. Review the latest details and confirm again.")
     ensure_active(journey)
     if action.action == "CANCEL":
         transition(journey, "CANCELLED")

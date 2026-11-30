@@ -57,7 +57,7 @@ def speech_capabilities(request: Request, settings: AppSettings):
 async def validated_upload(request: Request):
     content_type = request.headers.get("content-type", "")
     if content_type.split(";", 1)[0].strip().lower() != "multipart/form-data":
-        raise HTTPException(415, "Expected multipart/form-data")
+        raise HTTPException(415, {"code": "invalid_audio"})
     body = await read_bounded_body(request, MAX_REQUEST_SIZE)
 
     async def stream():
@@ -69,23 +69,23 @@ async def validated_upload(request: Request):
             request.headers, stream(), max_files=1, max_fields=2, max_part_size=128,
         ).parse()
     except (MultiPartException, MultipartParseError):
-        raise HTTPException(400, "Invalid multipart body") from None
+        raise HTTPException(400, {"code": "invalid_audio"}) from None
     try:
         if len(form.multi_items()) != 2 or set(form.keys()) != {"file", "language"}:
-            raise HTTPException(422, "Expected one file and one language")
+            raise HTTPException(422, {"code": "invalid_audio"})
         uploaded = form.get("file")
         language = form.get("language")
         if not isinstance(uploaded, UploadFile):
-            raise HTTPException(422, "Valid audio file required")
+            raise HTTPException(422, {"code": "invalid_audio"})
         if language not in ("hi", "en"):
-            raise HTTPException(422, "Language must be hi or en")
+            raise HTTPException(422, {"code": "unsupported_language"})
         if uploaded.size is not None and uploaded.size > MAX_AUDIO_SIZE:
             raise HTTPException(413, "Audio too large")
         audio = await uploaded.read(MAX_AUDIO_SIZE + 1)
         try:
             metadata = validate_audio(audio)
-        except AudioValidationError as exc:
-            raise HTTPException(422, str(exc)) from None
+        except AudioValidationError:
+            raise HTTPException(422, {"code": "invalid_audio"}) from None
         return audio, language, metadata
     finally:
         await form.close()
@@ -129,11 +129,11 @@ async def transcribe_audio(
         ):
             raise HTTPException(401, "Unauthorized")
         if settings.app_env != "development":
-            raise HTTPException(503, "Real speech provider is not configured")
+            raise HTTPException(503, {"code": "provider_unavailable"})
         provider = MockSpeechProvider()
         owner = "legacy"
     else:
-        raise HTTPException(503, "Speech recognition is unavailable. Continue with text.")
+        raise HTTPException(503, {"code": "provider_unavailable"})
 
     try:
         with request.app.state.speech_limit.take(owner):
@@ -142,13 +142,13 @@ async def transcribe_audio(
     except ProviderBusy:
         raise HTTPException(429, "Speech request limit reached. Try again shortly.", headers={"Retry-After": "60"}) from None
     except SpeechTimedOut:
-        raise HTTPException(504, "Speech recognition timed out") from None
+        raise HTTPException(504, {"code": "provider_unavailable"}) from None
     except SpeechNotRecognized:
-        raise HTTPException(422, "No speech recognized. Try again or use text.") from None
+        raise HTTPException(422, {"code": "no_speech"}) from None
     except SpeechProviderError:
-        raise HTTPException(502, "Speech recognition failed. Try again or use text.") from None
+        raise HTTPException(502, {"code": "provider_unavailable"}) from None
     if mentions_secret(result.transcript):
-        raise HTTPException(422, "Remove any OTP, PIN, password or CVV before continuing")
+        raise HTTPException(422, {"code": "sensitive_credential"})
     return TranscriptionResponse(
         transcript=result.transcript,
         language=result.language,

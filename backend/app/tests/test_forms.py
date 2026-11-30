@@ -29,7 +29,7 @@ def test_confirmed_deposit_pdf_and_isolation(client):
         assert result.status_code == 200
     assert result.json()["requires_confirmation"]
     assert client.post(pdf_url, headers=headers).status_code == 409
-    assert client.post(f"{base}/action", headers=headers, json={"action": "CONFIRM"}).status_code == 200
+    assert client.post(f"{base}/action", headers=headers, json={"action": "CONFIRM", "review_revision": result.json()["review_revision"]}).status_code == 200
     assert client.get(base, headers=foreign).status_code == 404
     assert client.post(pdf_url).status_code == 401
     assert client.post(pdf_url, headers=foreign).status_code == 404

@@ -86,7 +86,7 @@ def session_action(session_id: UUID, action: Action, store: Store, token: Token,
 @router.post("/{session_id}/message", response_model=SessionResponse)
 def session_message(session_id: UUID, data: SessionMessage, store: Store, token: Token, settings: AppSettings):
     with store.open(str(session_id), token, write=True) as journey:
-        return receive_message(journey, data.message, settings)
+        return receive_message(journey, data.message, settings, data.review_revision)
 
 
 @router.get("/{session_id}/review", response_model=DepositReview)
@@ -95,4 +95,4 @@ def review_deposit(session_id: UUID, store: Store, token: Token):
         account = journey.fields.get("account_number")
         if not account:
             raise JourneyConflict("An account number is unavailable for review")
-        return DepositReview(account_number=account)
+        return DepositReview(account_number=account, review_revision=journey.review_revision)

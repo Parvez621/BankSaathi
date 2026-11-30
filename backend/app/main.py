@@ -10,9 +10,9 @@ from sqlalchemy.exc import OperationalError
 from app.api import forms, health, intents, sessions, speech, workflows
 from app.core.config import Settings, get_settings
 from app.services.gemini import GeminiIntentProvider
-from app.services.journey import JourneyConflict
+from app.services.journey import JourneyConflict, ReviewChanged
 from app.services.provider_limits import ProviderLimit
-from app.services.session_store import SessionStore, SessionUnavailable
+from app.services.session_store import SessionCapacityReached, SessionStore, SessionUnavailable
 from app.services.transcription import AzureSpeechProvider
 
 
@@ -74,9 +74,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # Pydantic errors can contain both customer values and arbitrary keys.
         return JSONResponse({"detail": "Invalid request"}, status_code=422)
 
+    @app.exception_handler(SessionCapacityReached)
+    async def session_capacity(request: Request, exc: SessionCapacityReached):
+        return JSONResponse({"detail": "Session capacity reached. Try later."}, status_code=429)
+
     @app.exception_handler(SessionUnavailable)
     async def unavailable_session(request: Request, exc: SessionUnavailable):
         return JSONResponse({"detail": "Session unavailable"}, status_code=404)
+
+    @app.exception_handler(ReviewChanged)
+    async def stale_review(request: Request, exc: ReviewChanged):
+        return JSONResponse({"detail": {"code": "review_changed", "message": str(exc)}}, status_code=409)
 
     @app.exception_handler(JourneyConflict)
     async def invalid_transition(request: Request, exc: JourneyConflict):

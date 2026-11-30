@@ -28,11 +28,17 @@ class CreateSession(StrictInput):
 
 
 class SessionMessage(StrictInput):
+    review_revision: int | None = Field(default=None, ge=0)
     message: str = Field(min_length=1, max_length=500)
 
 
+class ConfirmAction(StrictInput):
+    action: Literal["CONFIRM"]
+    review_revision: int | None = Field(default=None, ge=0)
+
+
 class SimpleAction(StrictInput):
-    action: Literal["CONFIRM", "BACK", "REPEAT", "CANCEL", "NEXT", "MACHINE_ERROR"]
+    action: Literal["BACK", "REPEAT", "CANCEL", "NEXT", "MACHINE_ERROR"]
 
 
 class CorrectAction(StrictInput):
@@ -41,10 +47,11 @@ class CorrectAction(StrictInput):
     value: str | None = Field(default=None, min_length=1, max_length=120)
 
 
-Action = Annotated[SimpleAction | CorrectAction, Field(discriminator="action")]
+Action = Annotated[ConfirmAction | SimpleAction | CorrectAction, Field(discriminator="action")]
 
 
 class SessionResponse(BaseModel):
+    review_revision: int
     session_id: UUID
     workflow_id: WorkflowID
     state: State
@@ -62,4 +69,5 @@ class CreatedSession(SessionResponse):
 
 
 class DepositReview(BaseModel):
+    review_revision: int
     account_number: str

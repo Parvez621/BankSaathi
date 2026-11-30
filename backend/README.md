@@ -23,13 +23,13 @@ python -m pytest -o pythonpath=backend backend/app/tests
 docker compose up --build
 ```
 
-The current checkout runs the backend service on the Compose network at `backend:8000`, with a health check and a named volume at `/data`. For a backend-only Swagger session published to localhost, use this command from the repository root and open [Swagger UI](http://localhost:8000/docs):
+The combined app serves BankSaathi at [localhost:3000](http://localhost:3000). The backend stays on the Compose network at `backend:8000`, with a health check and a named volume at `/data`. For a standalone Swagger session published to localhost, use this command from the repository root and open [Swagger UI](http://localhost:8000/docs):
 
 ```sh
 docker compose run --build --rm --publish 127.0.0.1:8000:8000 backend
 ```
 
-When the React container is ready, add its existing build to the root Compose file, publish its Nginx port as `3000:80`, and configure `depends_on.backend.condition: service_healthy`. Use relative `/api/…` URLs from React, and proxy them in the frontend's Nginx configuration:
+The frontend waits for backend health and uses relative `/api/…` URLs. Its Nginx configuration proxies those requests to the backend:
 
 ```nginx
 location /api/ {
@@ -61,7 +61,7 @@ Use `Content-Type: application/json` for JSON requests. Session creation returns
 
 Use `deposit-slip-demo` for collection, correction, confirmation and PDF generation. Use `passbook-update-demo` for a simulated practice journey with `NEXT`, `BACK`, `REPEAT`, `MACHINE_ERROR`, and `CANCEL`. On `staff_help`, `BACK` restores the prior practice step and `CANCEL` ends the session. `debit-card-demo` is a catalog and intent preview with a staff referral, `REPEAT`, and `CANCEL`.
 
-Simple actions use `{"action":"CONFIRM"}`. Deposit correction uses `{"action":"CORRECT","field":"amount","value":"6000"}`. Omit `value` to reopen that field. Deposit `BACK` reopens the previous field. Cancellation clears collected fields. Completed and cancelled sessions allow read and repeat until expiration. Messages accept up to 500 characters. Action values accept up to 120.
+Use the integer `review_revision` from the displayed session for confirmation, e.g. `{"action":"CONFIRM","review_revision":4}`. A confirmation message carries the same field. After HTTP 409 with `detail.code=review_changed`, fetch the current session and require a new confirmation. Deposit correction uses `{"action":"CORRECT","field":"amount","value":"6000"}`. Omit `value` to reopen that field. Deposit `BACK` reopens the previous field. Cancellation clears collected fields. Completed and cancelled sessions allow read and repeat until expiration. Messages accept up to 500 characters. Action values accept up to 120.
 
 An opening request may provide just the language and message:
 
@@ -81,6 +81,7 @@ The server selects the deposit simulation and returns this response shape. Expli
   "assistant_message": "Kalpanik khata dharak ka naam batayein.",
   "fields": {"amount":"5000.00","account_holder":null,"account_number":null},
   "missing_fields": ["account_holder","account_number"],
+  "review_revision": 0,
   "requires_confirmation": false,
   "simulation": true,
   "session_token": "<returned only on creation>"
@@ -105,7 +106,7 @@ Route errors use `{"detail":"Session unavailable"}` or the same shape with the a
 | `413` | JSON exceeds 4 KiB, audio exceeds 5 MiB, or multipart request exceeds the audio limit plus 64 KiB |
 | `415` | Speech upload without multipart encoding |
 | `422` | Invalid input shape, UUID, or audio, oversized field, no recognizable speech, or ambiguous opening intent |
-| `429` | Speech limiter reached. Use the `Retry-After` header |
+| `429` | Session capacity, proxy creation rate, or speech limiter reached. For speech, use the `Retry-After` header |
 | `502`, `503`, `504` | Speech provider failure, unavailable capability or database, or provider timeout |
 
 ### Microphone and playback

@@ -65,11 +65,15 @@ def test_invalid_key():
 
 
 def test_invalid_audio():
-    assert upload(audio=b"invalid").status_code == 422
+    response = upload(audio=b"invalid")
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "invalid_audio"
 
 
 def test_unsupported_language():
-    assert upload(language="fr").status_code == 422
+    response = upload(language="fr")
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "unsupported_language"
 
 
 def test_oversized_request():
